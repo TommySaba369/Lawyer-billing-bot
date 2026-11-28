@@ -6,7 +6,7 @@ import time
 import webbrowser
 from datetime import date, datetime
 
-from . import server
+from . import firm, server
 from .db import Store
 from .outlook import Calendar
 from .tracker import Tracker
@@ -57,6 +57,7 @@ def main(argv=None):
 
     if args.demo:
         seed_demo(store)
+    firm.load_firm_files(store)
     tracker.start()
     calendar.start()
     if not args.background:

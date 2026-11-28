@@ -117,6 +117,14 @@
     <h2>Clients &amp; matters</h2>
     <p class="hint">Keywords are how the bot recognizes a matter. If a keyword (or the client name) appears in a document name, email subject, or web page title, that time is filed under the matter. Separate keywords with commas.</p>
     <div id="matterList"></div>
+    <h2>Firm matter list</h2>
+    <p class="hint">Load a shared list instead of typing matters in. The file is a spreadsheet saved as CSV with the columns Client, Matter, Keywords, Rate. Only new matters are added; nothing you already have is changed. "Download my list" saves your matters in the same format to share with colleagues.</p>
+    <div class="card row">
+      <input type="file" id="mFile" accept=".csv,text/csv,text/plain">
+      <button class="btn primary" id="mImport">Load list</button>
+      <span style="flex:1"></span>
+      <a class="btn" href="/api/matters/export" style="text-decoration:none">Download my list</a>
+    </div>
     <h2>Add a matter</h2>
     <div class="card">
       <div class="row">
@@ -145,6 +153,9 @@
     <h2>Settings</h2>
     <div class="card">
       <label class="row"><input type="checkbox" id="autoStart"> Start Billable Bot automatically when I sign in to Windows</label>
+    </div>
+    <div class="card">
+      <label class="field" style="max-width:420px">Your name as it should appear on exported time entries<input id="tkName" placeholder="J. Smith"></label>
     </div>
     <div class="card">
       <p style="margin-top:0"><strong>Outlook calendar.</strong> Lets the bot see who each meeting is with, so Teams time is described and filed for you. Read-only: the bot cannot change or send anything. Your office's Microsoft 365 administrator provides the two IDs below.</p>
@@ -191,7 +202,7 @@ async function post(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Billable-Bot": "1" }, body: JSON.stringify(body) });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) { toast(json.error || "Something went wrong"); return false; }
-  return true;
+  return json;
 }
 
 async function load() {
@@ -264,6 +275,8 @@ function render() {
     const hiddenCount = data.unassigned.length - shown.length;
     if (hiddenCount) un.append(el("div", { class: "hint", style: "margin:8px 0 0", textContent: `${hiddenCount} brief item(s) under a minute not shown.` }));
   }
+
+  if (document.activeElement !== $("tkName")) $("tkName").value = data.timekeeper || "";
 
   // Calendar
   const cal = data.calendar || {};
@@ -370,6 +383,14 @@ $("quitBtn").onclick = async () => {
   if (confirm("Quit Billable Bot? Time will not be tracked until you open it again.") && await post("/api/quit", {})) {
     document.querySelector("main").replaceChildren(el("div", { class: "card", textContent: "Billable Bot has stopped. You can close this tab." }));
   }
+};
+$("tkName").onchange = async (e) => { if (await post("/api/timekeeper", { name: e.target.value })) toast("Name saved"); };
+$("mImport").onclick = async () => {
+  const file = $("mFile").files[0];
+  if (!file) return toast("Choose a file first");
+  const out = await post("/api/matters/import", { csv: await file.text() });
+  if (!out) return;
+  $("mFile").value = ""; toast(`Added ${out.added} matter(s)` + (out.skipped ? `, ${out.skipped} already on the list` : "")); load();
 };
 $("calConnect").onclick = async () => {
   const out = await post("/api/calendar/connect", { client_id: $("calClient").value, tenant_id: $("calTenant").value });

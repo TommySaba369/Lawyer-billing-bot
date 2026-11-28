@@ -21,9 +21,7 @@ and drafts time entries in 6-minute (0.1 hour) increments for you to approve.
 
 ## Install (Windows)
 
-1. Download `BillableBot.exe` from the latest build on the
-   [Actions page](../../actions) (open the newest green run, then the **BillableBot-Windows** artifact)
-   or from [Releases](../../releases) once one is published.
+1. Download [BillableBot.exe](../../releases/latest/download/BillableBot.exe) (no account needed).
 2. Put it somewhere permanent, such as Documents, and double-click it. The dashboard opens in your browser.
 3. Windows may show "Windows protected your PC" because the app is not code-signed.
    Click **More info**, then **Run anyway**.
@@ -49,8 +47,20 @@ Window titles can contain client names, so treat the data file like any other cl
 ## Connecting the Outlook calendar
 
 The new Outlook only allows calendar access through a Microsoft 365 sign-in, so the office's Microsoft 365
-administrator has to register the app once. Give them `docs/Calendar Setup for IT Administrator.docx`.
+administrator has to register the app once. Give them `docs/Setup for IT Administrator.docx`.
 They send back two IDs, which go into **Settings**, then click **Connect calendar**.
+
+## Using it across a firm
+
+Each person runs their own copy and their data stays under their own Windows account. Two optional files
+placed in the same folder as `BillableBot.exe` set everyone up without typing:
+
+- `BillableBot-matters.csv`: the firm's matter list (columns `Client, Matter, Keywords, Rate`). New
+  matters are added at each start. The same file can be loaded by hand on the **Clients & matters** tab,
+  and **Download my list** produces one from an existing setup.
+- `BillableBot-firm.json`: `{"client_id": "...", "tenant_id": "..."}` for the Outlook calendar link.
+
+See `docs/Setup for IT Administrator.docx` for the full rollout notes.
 
 ## Running from source
 

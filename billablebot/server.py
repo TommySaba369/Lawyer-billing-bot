@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import APP_NAME, __version__, autostart, tracker as tracker_mod
+from . import __version__, autostart, firm, tracker as tracker_mod
 from .drafts import build_day, describe, round_hours
 from .outlook import CalendarError
 
@@ -93,6 +93,7 @@ class Api:
         return {
             "calendar": self.calendar.status() if self.calendar else None,
             "meetings": meetings,
+            "timekeeper": self.store.get_setting("timekeeper", ""),
             "date": date_str,
             "version": __version__,
             "supported": tracker_mod.SUPPORTED,
@@ -149,6 +150,13 @@ class Api:
                     return None
             except CalendarError as exc:
                 raise BadRequest(str(exc))
+        elif path == "/api/matters/import":
+            try:
+                return firm.import_matters(store, str(body.get("csv") or ""))
+            except firm.MatterListError as exc:
+                raise BadRequest(str(exc))
+        elif path == "/api/timekeeper":
+            store.set_setting("timekeeper", _text(body.get("name"), "Name", False, 100))
         elif path == "/api/pause":
             self.tracker.set_paused(bool(body.get("paused")))
         elif path == "/api/autostart":
@@ -163,11 +171,12 @@ class Api:
     def export_csv(self, date_from, date_to):
         out = io.StringIO()
         writer = csv.writer(out)
-        writer.writerow(["Date", "Client", "Matter", "Hours", "Description", "Rate", "Amount"])
+        timekeeper = self.store.get_setting("timekeeper", "")
+        writer.writerow(["Date", "Timekeeper", "Client", "Matter", "Hours", "Description", "Rate", "Amount"])
         for e in self.store.entries(_date(date_from), _date(date_to)):
             rate = e["rate"]
             writer.writerow([
-                e["date"], e["client"], e["matter"], f"{e['hours']:.1f}", e["description"],
+                e["date"], timekeeper, e["client"], e["matter"], f"{e['hours']:.1f}", e["description"],
                 "" if rate is None else f"{rate:.2f}", "" if rate is None else f"{rate * e['hours']:.2f}",
             ])
         return out.getvalue()
@@ -223,6 +232,9 @@ def make_handler(api):
                         api.store.set_setting("cal_error", str(exc).splitlines()[0][:300])
                         note = "failed"
                     self._send(302, "", extra={"Location": f"http://127.0.0.1:{PORT}/#calendar-{note}"})
+                elif url.path == "/api/matters/export":
+                    self._send(200, "\ufeff" + firm.export_matters(api.store), "text/csv; charset=utf-8",
+                               {"Content-Disposition": 'attachment; filename="BillableBot-matters.csv"'})
                 elif url.path == "/api/export":
                     start, end = query.get("from"), query.get("to")
                     data = api.export_csv(start, end)

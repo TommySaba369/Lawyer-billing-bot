@@ -9,7 +9,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 
-from billablebot import server
+from billablebot import firm, server
 from billablebot.db import Store
 from billablebot.outlook import Calendar, CalendarError
 from billablebot.drafts import build_day, clean_title, describe, match_matter, round_hours
@@ -181,6 +181,44 @@ class CalendarTests(unittest.TestCase):
             self.assertNotIn("refresh-token-value", stored)
 
 
+class FirmTests(unittest.TestCase):
+    LIST = "Client,Matter Name,Keywords,Hourly Rate\nHartwell,Hartwell v. Mason,\"Mason Supply, 24-CV-1187\",$425\nOkafor,Estate planning,,\n,,,\n"
+
+    def test_matter_list_import_adds_only_new(self):
+        store = new_store()
+        store.add_matter("hartwell", "HARTWELL V. MASON", "mine")
+        self.assertEqual(firm.import_matters(store, self.LIST), {"found": 2, "added": 1, "skipped": 1})
+        matters = store.matters()
+        self.assertEqual([(m["client"], m["keywords"]) for m in matters], [("hartwell", "mine"), ("Okafor", "")])
+        store.archive_matter(matters[1]["id"])
+        self.assertEqual(firm.import_matters(store, self.LIST)["added"], 0)  # a removed matter stays removed
+        with self.assertRaises(firm.MatterListError):
+            firm.parse_matters("a,b\n1,2\n")
+
+    def test_export_round_trips(self):
+        store, other = new_store(), new_store()
+        firm.import_matters(store, self.LIST)
+        firm.import_matters(other, firm.export_matters(store))
+        strip = lambda ms: [(m["client"], m["name"], m["keywords"], m["rate"]) for m in ms]
+        self.assertEqual(strip(other.matters()), strip(store.matters()))
+        self.assertEqual(strip(store.matters())[0], ("Hartwell", "Hartwell v. Mason", "Mason Supply, 24-CV-1187", 425.0))
+
+    def test_files_next_to_the_program(self):
+        store, folder = new_store(), tempfile.mkdtemp()
+        firm.load_firm_files(store, folder)  # no files: nothing happens
+        with open(os.path.join(folder, firm.MATTERS_FILE), "w") as f:
+            f.write(self.LIST)
+        with open(os.path.join(folder, firm.FIRM_FILE), "w") as f:
+            json.dump({"client_id": GUID_A, "tenant_id": GUID_B}, f)
+        firm.load_firm_files(store, folder)
+        firm.load_firm_files(store, folder)
+        self.assertEqual(len(store.matters()), 2)
+        self.assertEqual((store.get_setting("cal_client"), store.get_setting("cal_tenant")), (GUID_A, GUID_B))
+        with open(os.path.join(folder, firm.FIRM_FILE), "w") as f:
+            f.write("{broken")
+        firm.load_firm_files(store, folder)
+
+
 class TrackerTests(unittest.TestCase):
     def test_segments_extend_and_split(self):
         store = new_store()
@@ -218,7 +256,9 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(len(day["entries"]), 1)
 
         csv_text = self.api.export_csv(DAY, DAY)
-        self.assertIn("2026-03-02,Hartwell,Hartwell v. Mason,0.8,Work,400.00,320.00", csv_text)
+        self.assertIn("2026-03-02,,Hartwell,Hartwell v. Mason,0.8,Work,400.00,320.00", csv_text)
+        self.api.post("/api/timekeeper", {"name": "P. Lawyer"})
+        self.assertIn("2026-03-02,P. Lawyer,Hartwell,", self.api.export_csv(DAY, DAY))
 
         self.api.post("/api/entries/delete", {"id": day["entries"][0]["id"]})
         day = self.api.day(DAY)
