@@ -14,7 +14,10 @@ and drafts time entries in 6-minute (0.1 hour) increments for you to approve.
 3. **Review at the end of the day.** Each matter gets a draft entry with rounded hours and a
    description. Edit if needed and click **Save entry**. Anything the bot could not match is listed
    so you can file it or mark it not billable. Calls, meetings, and court time can be added by hand.
-4. **Export** saved entries as a CSV file that opens in Excel and imports into most billing software.
+4. **Import phone calls.** Download a call log (CSV) from the office phone system or the cell carrier's
+   website and load it on the **Phone calls** tab. Calls from a number saved on a matter are filed
+   automatically; the rest are listed for you to place.
+5. **Export** saved entries as a CSV file that opens in Excel and imports into most billing software.
 
 ## Install (Windows)
 

@@ -8,6 +8,7 @@ import urllib.request
 from datetime import datetime
 
 from billablebot import server
+from billablebot.calls import CallLogError, digits, import_calls, parse_call_log, parse_duration, parse_when
 from billablebot.db import Store
 from billablebot.drafts import build_day, clean_title, describe, match_matter, round_hours
 from billablebot.tracker import Tracker
@@ -55,6 +56,50 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(drafts[0]["hours"], 0.7)
         self.assertEqual(drafts[0]["description"], "Draft/revise Hartwell motion.docx")
         self.assertEqual([u["seconds"] for u in loose], [600])
+
+
+class CallTests(unittest.TestCase):
+    def test_durations_and_dates(self):
+        self.assertEqual(parse_duration("4:32"), 272)
+        self.assertEqual(parse_duration("0:04:32"), 272)
+        self.assertEqual(parse_duration("272"), 272)
+        self.assertEqual(parse_duration("5", "Minutes"), 300)
+        self.assertEqual(parse_duration("4m 32s"), 272)
+        self.assertEqual(parse_when("03/02/2026 9:15 AM"), datetime(2026, 3, 2, 9, 15))
+        self.assertEqual(parse_when("2026-03-02 14:05:00"), datetime(2026, 3, 2, 14, 5))
+
+    def test_office_system_export_with_from_and_to(self):
+        text = (
+            "Call Log Report\n\n"
+            "Start Time,From,To,Direction,Duration,Contact Name\n"
+            "03/02/2026 9:15 AM,+15552014410,+15557770000,Inbound,0:12:30,Dana Hartwell\n"
+            "03/02/2026 10:40 AM,+15557770000,(555) 318-2299,Outbound,0:03:10,\n"
+            "03/02/2026 11:00 AM,+15557770000,555-201-4410,Outbound,0:00:00,Dana Hartwell\n"
+            "03/02/2026 1:05 PM,+15559990000,+15557770000,Inbound,0:20:00,\n"
+        )
+        calls = parse_call_log(text)
+        self.assertEqual([c["seconds"] for c in calls], [750, 190, 1200])  # missed call dropped
+        self.assertEqual([digits(c["number"]) for c in calls], ["5552014410", "5553182299", "5559990000"])
+
+    def test_carrier_export_with_separate_date_and_time(self):
+        text = "Date,Time,Number,Minutes\n3/2/26,9:15 AM,555-201-4410,13\n"
+        calls = parse_call_log(text)
+        self.assertEqual(calls[0]["start"], datetime(2026, 3, 2, 9, 15))
+        self.assertEqual(calls[0]["seconds"], 780)
+        with self.assertRaises(CallLogError):
+            parse_call_log("a,b\n1,2\n")
+
+    def test_import_matches_by_phone_and_dedupes(self):
+        store = new_store()
+        mid = store.add_matter("Hartwell", "Hartwell v. Mason", "", None, "(555) 201-4410")
+        text = "Date,Time,Number,Minutes\n3/2/26,9:15 AM,+1 555-201-4410,13\n3/2/26,2:00 PM,555-000-1111,4\n"
+        self.assertEqual(import_calls(store, text), {"found": 2, "imported": 2, "duplicates": 0})
+        self.assertEqual(import_calls(store, text)["imported"], 0)
+        drafts, loose = build_day(store.segments_for_day(DAY), store.matters())
+        self.assertEqual(drafts[0]["matter_id"], mid)
+        self.assertEqual(drafts[0]["hours"], 0.3)
+        self.assertEqual(drafts[0]["description"], "Telephone conference with (555) 201-4410")
+        self.assertEqual(loose[0]["title"], "Call with (555) 000-1111")
 
 
 class TrackerTests(unittest.TestCase):

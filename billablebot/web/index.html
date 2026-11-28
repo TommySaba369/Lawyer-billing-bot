@@ -68,6 +68,7 @@
 <nav>
   <button data-tab="day" class="active">Time</button>
   <button data-tab="matters">Clients &amp; matters</button>
+  <button data-tab="calls">Phone calls</button>
   <button data-tab="export">Export</button>
   <button data-tab="settings">Settings</button>
 </nav>
@@ -109,7 +110,7 @@
 
   <section id="tab-matters" class="hidden">
     <h2>Clients &amp; matters</h2>
-    <p class="hint">Keywords are how the bot recognizes a matter. If a keyword (or the client name) appears in a document name, email subject, or web page title, that time is filed under the matter. Separate keywords with commas.</p>
+    <p class="hint">Keywords are how the bot recognizes a matter. If a keyword (or the client name) appears in a document name, email subject, or web page title, that time is filed under the matter. Separate keywords with commas. Phone numbers do the same job for imported calls.</p>
     <div id="matterList"></div>
     <h2>Add a matter</h2>
     <div class="card">
@@ -119,10 +120,21 @@
       </div>
       <div class="row" style="margin-top:8px">
         <label class="field grow">Keywords<input id="mKeys" placeholder="Mason Supply, 24-CV-1187"></label>
+        <label class="field grow">Phone numbers<input id="mPhones" placeholder="555-201-4410, 555-201-4411"></label>
         <label class="field">Hourly rate (optional)<input id="mRate" type="number" min="0" step="5" style="width:150px"></label>
         <button class="btn primary" id="mAdd" style="align-self:flex-end">Add matter</button>
       </div>
     </div>
+  </section>
+
+  <section id="tab-calls" class="hidden">
+    <h2>Import phone calls</h2>
+    <p class="hint">Download a call log from your office phone system or your cell phone carrier's website as a CSV file, then choose it here. Each call shows up on the Time tab for the day it happened. Calls from a phone number saved on a matter are filed automatically. Importing the same file twice is safe.</p>
+    <div class="card row">
+      <input type="file" id="callFile" accept=".csv,text/csv,text/plain">
+      <button class="btn primary" id="callGo">Import calls</button>
+    </div>
+    <div id="callResult"></div>
   </section>
 
   <section id="tab-export" class="hidden">
@@ -172,7 +184,7 @@ async function post(path, body) {
   const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Billable-Bot": "1" }, body: JSON.stringify(body) });
   const json = await res.json().catch(() => ({}));
   if (!res.ok) { toast(json.error || "Something went wrong"); return false; }
-  return true;
+  return json;
 }
 
 async function load() {
@@ -282,13 +294,13 @@ function render() {
     if (!data.matters.length) ml.append(el("div", { class: "card empty", textContent: "No matters yet." }));
     for (const m of data.matters) {
       const client = el("input", { value: m.client }), name = el("input", { value: m.name });
-      const keys = el("input", { value: m.keywords }), rate = el("input", { type: "number", min: "0", step: "5", value: m.rate ?? "", style: "width:150px" });
+      const keys = el("input", { value: m.keywords }), phones = el("input", { value: m.phones || "" }), rate = el("input", { type: "number", min: "0", step: "5", value: m.rate ?? "", style: "width:150px" });
       ml.append(el("div", { class: "card" },
         el("div", { class: "row" }, el("label", { class: "field grow" }, "Client", client), el("label", { class: "field grow" }, "Matter", name)),
         el("div", { class: "row", style: "margin-top:8px" },
-          el("label", { class: "field grow" }, "Keywords", keys), el("label", { class: "field" }, "Hourly rate", rate),
+          el("label", { class: "field grow" }, "Keywords", keys), el("label", { class: "field grow" }, "Phone numbers", phones), el("label", { class: "field" }, "Hourly rate", rate),
           el("button", { class: "btn", style: "align-self:flex-end", textContent: "Save", onclick: async () => {
-            if (await post("/api/matters/update", { id: m.id, client: client.value, name: name.value, keywords: keys.value, rate: rate.value })) { toast("Matter saved"); load(); }
+            if (await post("/api/matters/update", { id: m.id, client: client.value, name: name.value, keywords: keys.value, rate: rate.value, phones: phones.value })) { toast("Matter saved"); load(); }
           } }),
           el("button", { class: "btn danger", style: "align-self:flex-end", textContent: "Remove", onclick: async () => {
             if (confirm(`Remove "${m.name}"? Saved entries are kept.`) && await post("/api/matters/delete", { id: m.id })) load();
@@ -310,8 +322,8 @@ $("manAdd").onclick = async () => {
   }
 };
 $("mAdd").onclick = async () => {
-  if (await post("/api/matters", { client: $("mClient").value, name: $("mName").value, keywords: $("mKeys").value, rate: $("mRate").value })) {
-    for (const id of ["mClient", "mName", "mKeys", "mRate"]) $(id).value = "";
+  if (await post("/api/matters", { client: $("mClient").value, name: $("mName").value, keywords: $("mKeys").value, rate: $("mRate").value, phones: $("mPhones").value })) {
+    for (const id of ["mClient", "mName", "mKeys", "mRate", "mPhones"]) $(id).value = "";
     toast("Matter added"); load();
   }
 };
@@ -321,6 +333,15 @@ $("quitBtn").onclick = async () => {
     document.querySelector("main").replaceChildren(el("div", { class: "card", textContent: "Billable Bot has stopped. You can close this tab." }));
   }
 };
+$("callGo").onclick = async () => {
+  const file = $("callFile").files[0];
+  if (!file) return toast("Choose a file first");
+  const out = await post("/api/calls/import", { csv: await file.text() });
+  if (!out) return;
+  const msg = `Found ${out.found} call(s). Added ${out.imported} new` + (out.duplicates ? `, skipped ${out.duplicates} already imported.` : ".") + " Go to the Time tab and pick the date to review them.";
+  $("callResult").replaceChildren(el("div", { class: "notice", textContent: msg }));
+  $("callFile").value = ""; load();
+};
 $("exGo").onclick = () => {
   const from = $("exFrom").value, to = $("exTo").value;
   if (!from || !to || from > to) return toast("Pick a valid date range");
@@ -329,7 +350,7 @@ $("exGo").onclick = () => {
 for (const btn of document.querySelectorAll("nav button")) {
   btn.onclick = () => {
     document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b === btn));
-    for (const tab of ["day", "matters", "export", "settings"]) $("tab-" + tab).classList.toggle("hidden", tab !== btn.dataset.tab);
+    for (const tab of ["day", "matters", "calls", "export", "settings"]) $("tab-" + tab).classList.toggle("hidden", tab !== btn.dataset.tab);
   };
 }
 { const now = new Date(); $("exTo").value = iso(now); $("exFrom").value = iso(new Date(now.getFullYear(), now.getMonth(), 1)); }

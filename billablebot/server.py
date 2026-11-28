@@ -10,7 +10,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import APP_NAME, __version__, autostart, tracker as tracker_mod
+from . import __version__, autostart, calls, tracker as tracker_mod
 from .drafts import build_day
 
 PORT = 47615
@@ -116,6 +116,7 @@ class Api:
                 _text(body.get("name"), "Matter", limit=200),
                 _text(body.get("keywords"), "Keywords", False, 500),
                 _rate(body.get("rate")),
+                _text(body.get("phones"), "Phone numbers", False, 500),
             )
             if path == "/api/matters":
                 store.add_matter(*args)
@@ -123,6 +124,11 @@ class Api:
                 store.update_matter(int(body.get("id")), *args)
         elif path == "/api/matters/delete":
             store.archive_matter(int(body.get("id")))
+        elif path == "/api/calls/import":
+            try:
+                return calls.import_calls(store, str(body.get("csv") or ""))
+            except calls.CallLogError as exc:
+                raise BadRequest(str(exc))
         elif path == "/api/pause":
             self.tracker.set_paused(bool(body.get("paused")))
         elif path == "/api/autostart":
