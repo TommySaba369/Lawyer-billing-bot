@@ -12,6 +12,8 @@ from . import APP_NAME
 
 POLL_SECONDS = 5
 IDLE_SECONDS = 300  # stop counting after 5 minutes with no keyboard or mouse input
+MEETING_IDLE_SECONDS = 7200  # in a meeting you listen without typing, so allow up to 2 hours
+MEETING_APPS = {"ms-teams", "teams", "zoom", "webex", "webexhost", "cpthost"}
 SKIP_APPS = {"lockapp.exe", "logonui.exe", "searchhost.exe", "shellexperiencehost.exe", "startmenuexperiencehost.exe"}
 
 if sys.platform == "win32":
@@ -69,6 +71,11 @@ else:
     SUPPORTED = False
 
 
+def idle_limit_for(app, normal=IDLE_SECONDS):
+    """How long the window in front may sit untouched before the clock stops."""
+    return MEETING_IDLE_SECONDS if app.lower().rsplit(".", 1)[0] in MEETING_APPS else normal
+
+
 class Tracker:
     def __init__(self, store, poll=POLL_SECONDS, idle_limit=IDLE_SECONDS):
         self.store = store
@@ -93,12 +100,14 @@ class Tracker:
             self._last = (self.store.add_segment(now, end, app, title), app, title, end)
 
     def tick(self, now=None):
-        if self.paused or idle_seconds() >= self.idle_limit:
+        if self.paused:
             return
         window = active_window()
         if not window:
             return
         app, title = window
+        if idle_seconds() >= idle_limit_for(app, self.idle_limit):
+            return
         title = title.strip()
         if not title or app in SKIP_APPS or title.startswith(APP_NAME):
             return

@@ -10,7 +10,7 @@ from datetime import datetime
 from billablebot import server
 from billablebot.db import Store
 from billablebot.drafts import build_day, clean_title, describe, match_matter, round_hours
-from billablebot.tracker import Tracker
+from billablebot.tracker import Tracker, idle_limit_for
 
 DAY = "2026-03-02"
 T0 = datetime(2026, 3, 2, 9, 0).timestamp()
@@ -33,6 +33,11 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(clean_title("Westlaw - Personal - Microsoft Edge"), "Westlaw")
         self.assertEqual(describe("WINWORD.EXE", "Motion.docx - Word"), "Draft/revise Motion.docx")
         self.assertEqual(describe("outlook.exe", "RE: Depo dates - Message (HTML)"), "Email RE: Depo dates")
+        self.assertEqual(describe("ms-teams.exe", "Hartwell settlement call | Microsoft Teams"), "Conference: Hartwell settlement call")
+
+    def test_meetings_get_a_longer_idle_allowance(self):
+        self.assertEqual(idle_limit_for("ms-teams.exe"), 7200)
+        self.assertEqual(idle_limit_for("WINWORD.EXE"), 300)
 
     def test_longest_keyword_wins(self):
         matters = [

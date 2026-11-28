@@ -8,7 +8,7 @@ _APP_SUFFIXES = [
     "Word", "Excel", "PowerPoint", "Outlook", "Microsoft Word", "Microsoft Excel", "Microsoft Outlook",
     "Microsoft Edge", "Google Chrome", "Mozilla Firefox", "Adobe Acrobat", "Adobe Acrobat Reader",
     "Adobe Acrobat Pro", "Adobe Acrobat Reader (64-bit)", "Adobe Acrobat Pro (64-bit)", "Message (HTML)",
-    "Compatibility Mode", "Protected View", "Read-Only", "Saved", "Personal", "Profile 1",
+    "Microsoft Teams", "Zoom", "Zoom Meeting", "Compatibility Mode", "Protected View", "Read-Only", "Saved", "Personal", "Profile 1",
 ]
 _SUFFIX_RE = re.compile(
     r"(\s+[-–—|]\s+(" + "|".join(re.escape(s) for s in _APP_SUFFIXES) + r"))+\s*$", re.IGNORECASE
@@ -20,7 +20,7 @@ _VERBS = [
     (("acrobat", "acrord32", "foxit", "sumatrapdf"), "Review {}"),
     (("excel",), "Prepare/review {}"),
     (("chrome", "msedge", "firefox", "brave", "opera", "iexplore"), "Research/review: {}"),
-    (("teams", "zoom", "webex"), "Conference: {}"),
+    (("ms-teams", "teams", "zoom", "webex", "webexhost", "cpthost"), "Conference: {}"),
 ]
 
 
