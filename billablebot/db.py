@@ -67,9 +67,6 @@ class Store:
         self._db.row_factory = sqlite3.Row
         with self._lock:
             self._db.executescript(SCHEMA)
-            columns = [r["name"] for r in self._db.execute("PRAGMA table_info(matters)")]
-            if "phones" not in columns:
-                self._db.execute("ALTER TABLE matters ADD COLUMN phones TEXT NOT NULL DEFAULT ''")
             self._db.commit()
 
     def _run(self, sql, args=()):
@@ -99,16 +96,16 @@ class Store:
         where = "" if include_inactive else "WHERE active=1"
         return self._all(f"SELECT * FROM matters {where} ORDER BY client COLLATE NOCASE, name COLLATE NOCASE")
 
-    def add_matter(self, client, name, keywords="", rate=None, phones=""):
+    def add_matter(self, client, name, keywords="", rate=None):
         return self._run(
-            "INSERT INTO matters(client, name, keywords, rate, phones) VALUES(?,?,?,?,?)",
-            (client.strip(), name.strip(), keywords.strip(), rate, phones.strip()),
+            "INSERT INTO matters(client, name, keywords, rate) VALUES(?,?,?,?)",
+            (client.strip(), name.strip(), keywords.strip(), rate),
         ).lastrowid
 
-    def update_matter(self, matter_id, client, name, keywords, rate, phones=""):
+    def update_matter(self, matter_id, client, name, keywords, rate):
         self._run(
-            "UPDATE matters SET client=?, name=?, keywords=?, rate=?, phones=? WHERE id=?",
-            (client.strip(), name.strip(), keywords.strip(), rate, phones.strip(), matter_id),
+            "UPDATE matters SET client=?, name=?, keywords=?, rate=? WHERE id=?",
+            (client.strip(), name.strip(), keywords.strip(), rate, matter_id),
         )
 
     def archive_matter(self, matter_id):
@@ -119,9 +116,6 @@ class Store:
         return self._run(
             "INSERT INTO segments(start, end, app, title) VALUES(?,?,?,?)", (start, end, app, title)
         ).lastrowid
-
-    def segment_exists(self, start, app, title):
-        return bool(self._all("SELECT 1 FROM segments WHERE start=? AND app=? AND title=? LIMIT 1", (start, app, title)))
 
     def extend_segment(self, segment_id, end):
         self._run("UPDATE segments SET end=? WHERE id=?", (end, segment_id))

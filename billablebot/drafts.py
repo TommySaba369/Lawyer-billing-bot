@@ -38,8 +38,6 @@ def clean_title(title):
 
 
 def describe(app, title):
-    if app == "Phone call":
-        return re.sub(r"^Call with", "Telephone conference with", title)
     name = clean_title(title)
     base = app.lower().rsplit(".", 1)[0]
     for apps, phrase in _VERBS:
@@ -58,13 +56,8 @@ def _keywords(matter):
 def match_matter(title, matters):
     """Return the id of the matter whose longest keyword appears in the window title."""
     haystack = title.lower()
-    numbers = re.sub(r"\D", "", title)
     best_id, best_len = None, 0
     for matter in matters:
-        for phone in (matter.get("phones") or "").split(","):
-            phone = re.sub(r"\D", "", phone)[-10:]
-            if len(phone) >= 7 and phone in numbers:
-                return matter["id"]
         for word in _keywords(matter):
             if len(word) > best_len and word in haystack:
                 best_id, best_len = matter["id"], len(word)
