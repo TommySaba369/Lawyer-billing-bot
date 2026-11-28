@@ -85,6 +85,8 @@ def parse_call_log(text):
         headers = [c.strip().lower() for c in row]
         when = _find(headers, ("date", "start", "time", "when"), not_time)
         length = _find(headers, ("duration", "length", "talk time", "minutes", "mins"))
+        if length is None:
+            length = next((i for i, h in enumerate(headers) if re.fullmatch(r"min\.?|billed min\.?", h)), None)
         if when is not None and length is not None:
             break
     else:

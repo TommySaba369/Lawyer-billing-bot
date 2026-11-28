@@ -89,6 +89,17 @@ class CallTests(unittest.TestCase):
         with self.assertRaises(CallLogError):
             parse_call_log("a,b\n1,2\n")
 
+    def test_carrier_bill_style_with_preamble_and_min_column(self):
+        text = (
+            "Wireless number,555-777-0000\nBill cycle,Feb 10 - Mar 09\n\n"
+            "Date,Time,Number,Rate,Usage Type,Origination,Destination,Min.,Airtime Charges,Total\n"
+            "03/02/2026,9:15 AM,555-201-4410,Peak,PlanAllow,Tampa FL,Orlando FL,13,--,--\n"
+            "03/02/2026,4:45 PM,555-318-2299,Peak,PlanAllow,Tampa FL,Incoming CL,2,--,--\n"
+        )
+        calls = parse_call_log(text)
+        self.assertEqual([(c["start"].hour, c["seconds"], digits(c["number"])) for c in calls],
+                         [(9, 780, "5552014410"), (16, 120, "5553182299")])
+
     def test_import_matches_by_phone_and_dedupes(self):
         store = new_store()
         mid = store.add_matter("Hartwell", "Hartwell v. Mason", "", None, "(555) 201-4410")
