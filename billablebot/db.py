@@ -1,5 +1,6 @@
 """SQLite storage. One file on the local disk; nothing is ever sent anywhere."""
 
+import json
 import os
 import sqlite3
 import sys
@@ -37,6 +38,15 @@ CREATE TABLE IF NOT EXISTS segments (
 );
 CREATE INDEX IF NOT EXISTS segments_start ON segments(start);
 CREATE INDEX IF NOT EXISTS entries_date ON entries(date);
+CREATE TABLE IF NOT EXISTS events (
+    id TEXT PRIMARY KEY,
+    start REAL NOT NULL,
+    end REAL NOT NULL,
+    subject TEXT NOT NULL,
+    attendees TEXT NOT NULL DEFAULT '[]',
+    online INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS events_start ON events(start);
 CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
@@ -139,6 +149,22 @@ class Store:
                 "UPDATE segments SET entry_id=? WHERE id=?", [(entry_id, sid) for sid in segment_ids]
             )
             self._db.commit()
+
+    # calendar events (a local copy of recent meetings)
+    def replace_events(self, start, end, events):
+        with self._lock:
+            self._db.execute("DELETE FROM events WHERE start>=? AND start<?", (start, end))
+            self._db.executemany(
+                "INSERT OR REPLACE INTO events(id, start, end, subject, attendees, online) VALUES(?,?,?,?,?,?)",
+                [(e["id"], e["start"], e["end"], e["subject"], json.dumps(e["attendees"]), e["online"]) for e in events],
+            )
+            self._db.commit()
+
+    def events_between(self, start, end):
+        rows = self._all("SELECT * FROM events WHERE start>=? AND start<? ORDER BY start", (start, end))
+        for row in rows:
+            row["attendees"] = json.loads(row["attendees"])
+        return rows
 
     # entries
     def add_entry(self, date_str, matter_id, hours, description):

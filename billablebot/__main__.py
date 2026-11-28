@@ -8,6 +8,7 @@ from datetime import date, datetime
 
 from . import server
 from .db import Store
+from .outlook import Calendar
 from .tracker import Tracker
 
 
@@ -42,8 +43,9 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     store = Store()
-    tracker = Tracker(store)
-    api = server.Api(store, tracker)
+    calendar = Calendar(store, f"http://localhost:{server.PORT}/auth/callback")
+    tracker = Tracker(store, calendar=calendar)
+    api = server.Api(store, tracker, calendar=calendar)
     try:
         httpd = server.make_server(api)
     except OSError:
@@ -56,6 +58,7 @@ def main(argv=None):
     if args.demo:
         seed_demo(store)
     tracker.start()
+    calendar.start()
     if not args.background:
         webbrowser.open(server.url())
     try:

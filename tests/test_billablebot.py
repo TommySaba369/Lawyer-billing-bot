@@ -1,14 +1,17 @@
 import json
 import os
+import sys
+import urllib.parse
 import tempfile
 import threading
 import unittest
 import urllib.error
 import urllib.request
-from datetime import datetime
+from datetime import datetime, timezone
 
 from billablebot import server
 from billablebot.db import Store
+from billablebot.outlook import Calendar, CalendarError
 from billablebot.drafts import build_day, clean_title, describe, match_matter, round_hours
 from billablebot.tracker import Tracker, idle_limit_for
 
@@ -60,6 +63,122 @@ class DraftTests(unittest.TestCase):
         self.assertEqual(drafts[0]["hours"], 0.7)
         self.assertEqual(drafts[0]["description"], "Draft/revise Hartwell motion.docx")
         self.assertEqual([u["seconds"] for u in loose], [600])
+
+
+class FakeMicrosoft:
+    """Stands in for the Microsoft sign-in and calendar services."""
+
+    def __init__(self):
+        self.posts, self.gets = [], []
+
+    def post(self, url, fields):
+        self.posts.append((url, fields))
+        return {"access_token": "AT", "refresh_token": "RT%d" % len(self.posts), "expires_in": 3600}
+
+    def get(self, url, token):
+        self.gets.append(url)
+        assert token == "AT"
+        if "/me?" in url:
+            return {"displayName": "Pat Lawyer", "mail": "pat@firm.example"}
+        if "page2" in url:
+            return {"value": [self.event("e3", "2026-03-02T20:00:00.0000000", "Lunch", [], online=False, all_day=True)]}
+        return {
+            "value": [
+                self.event("e1", "2026-03-02T15:00:00.0000000", "Settlement call",
+                           [("Dana Hartwell", "dana@hartwell.example"), ("Pat Lawyer", "PAT@firm.example"), ("", "jm@mason.example")]),
+                self.event("e2", "2026-03-02T18:00:00.0000000", "Cancelled thing", [], cancelled=True),
+            ],
+            "@odata.nextLink": "https://graph.microsoft.com/v1.0/page2",
+        }
+
+    @staticmethod
+    def event(eid, start, subject, people, online=True, cancelled=False, all_day=False):
+        end = start[:11] + "%02d" % (int(start[11:13]) + 1) + start[13:]
+        return {
+            "id": eid, "subject": subject, "start": {"dateTime": start, "timeZone": "UTC"},
+            "end": {"dateTime": end, "timeZone": "UTC"}, "isOnlineMeeting": online, "isCancelled": cancelled,
+            "isAllDay": all_day, "organizer": {"emailAddress": {"name": "Pat Lawyer", "address": "pat@firm.example"}},
+            "attendees": [{"emailAddress": {"name": n, "address": a}} for n, a in people],
+        }
+
+
+GUID_A, GUID_B = "11111111-2222-3333-4444-555555555555", "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+MEETING_START = datetime(2026, 3, 2, 15, 0, tzinfo=timezone.utc).timestamp()
+
+
+class CalendarTests(unittest.TestCase):
+    def connect(self):
+        self.store = new_store()
+        self.ms = FakeMicrosoft()
+        self.cal = Calendar(self.store, "http://localhost:47615/auth/callback", post=self.ms.post, get=self.ms.get)
+        url = self.cal.begin(GUID_A, GUID_B)
+        self.query = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(url).query))
+        self.assertIn(f"/{GUID_B}/oauth2/v2.0/authorize", url)
+        self.cal.finish("CODE", self.query["state"])
+
+    def test_sign_in_and_sync(self):
+        self.connect()
+        self.assertEqual(self.query["code_challenge_method"], "S256")
+        self.assertIn("Calendars.Read", self.query["scope"])
+        self.assertNotIn("Write", self.query["scope"])
+        token_url, fields = self.ms.posts[0]
+        self.assertEqual((fields["grant_type"], fields["code"]), ("authorization_code", "CODE"))
+        self.assertTrue(fields["code_verifier"])
+        status = self.cal.status()
+        self.assertTrue(status["connected"])
+        self.assertEqual(status["account"], "pat@firm.example")
+        events = self.store.events_between(0, 10 ** 11)
+        self.assertEqual([e["subject"] for e in events], ["Settlement call"])  # cancelled and all-day dropped
+        self.assertEqual(events[0]["attendees"], ["Dana Hartwell", "jm@mason.example"])  # the user is left out
+        self.assertEqual(events[0]["start"], MEETING_START)
+
+    def test_bad_state_is_rejected(self):
+        self.store = new_store()
+        cal = Calendar(self.store, "http://localhost/x", post=None, get=None)
+        cal.begin(GUID_A, GUID_B)
+        with self.assertRaises(CalendarError):
+            cal.finish("CODE", "wrong")
+        with self.assertRaises(CalendarError):
+            cal.begin("not-an-id", GUID_B)
+
+    def test_token_is_refreshed_after_restart(self):
+        self.connect()
+        again = Calendar(self.store, "http://localhost/x", post=self.ms.post, get=self.ms.get)
+        again.sync(now=MEETING_START)
+        self.assertEqual(self.ms.posts[-1][1]["grant_type"], "refresh_token")
+        self.assertEqual(self.ms.posts[-1][1]["refresh_token"], "RT1")
+
+    def test_teams_time_is_labelled_with_the_meeting_and_matched_by_attendee(self):
+        self.connect()
+        mid = self.store.add_matter("Hartwell Industries", "Hartwell v. Mason", "Dana Hartwell")
+        tracker = Tracker(self.store, poll=5, calendar=self.cal)
+        now = MEETING_START + 600
+        self.assertEqual(tracker.label(now, "ms-teams.exe", "Microsoft Teams"),
+                         "Meeting: Settlement call (with Dana Hartwell, jm@mason.example)")
+        self.assertEqual(tracker.label(now, "WINWORD.EXE", "Brief.docx - Word"), "Brief.docx - Word")
+        self.assertEqual(tracker.label(MEETING_START + 7200, "ms-teams.exe", "Chat | Microsoft Teams"), "Chat | Microsoft Teams")
+        tracker.record(now, "ms-teams.exe", tracker.label(now, "ms-teams.exe", "Microsoft Teams"))
+        day = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+        drafts, loose = build_day(self.store.segments_for_day(day), self.store.matters())
+        self.assertEqual((drafts[0]["matter_id"], loose), (mid, []))
+        self.assertEqual(drafts[0]["description"], "Conference with Dana Hartwell, jm@mason.example re: Settlement call")
+
+    def test_day_view_lists_meetings_and_disconnect_clears(self):
+        self.connect()
+        api = server.Api(self.store, Tracker(self.store), calendar=self.cal)
+        day = datetime.fromtimestamp(MEETING_START).strftime("%Y-%m-%d")
+        meetings = api.day(day)["meetings"]
+        self.assertEqual((meetings[0]["subject"], meetings[0]["hours"]), ("Settlement call", 1.0))
+        api.post("/api/calendar/disconnect", {})
+        self.assertFalse(api.day(day)["calendar"]["connected"])
+        self.assertEqual(api.day(day)["meetings"], [])
+
+    def test_token_protection_round_trip(self):
+        from billablebot import secret
+        stored = secret.protect("refresh-token-value")
+        self.assertEqual(secret.unprotect(stored), "refresh-token-value")
+        if sys.platform == "win32":
+            self.assertNotIn("refresh-token-value", stored)
 
 
 class TrackerTests(unittest.TestCase):

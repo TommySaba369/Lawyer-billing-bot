@@ -38,6 +38,10 @@ def clean_title(title):
 
 
 def describe(app, title):
+    meeting = re.match(r"^Meeting: (.*?)(?: \(with (.*)\))?$", title)
+    if meeting:
+        subject, people = meeting.group(1), meeting.group(2)
+        return f"Conference with {people} re: {subject}" if people else f"Conference re: {subject}"
     name = clean_title(title)
     base = app.lower().rsplit(".", 1)[0]
     for apps, phrase in _VERBS:

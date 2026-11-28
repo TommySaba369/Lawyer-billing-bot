@@ -77,8 +77,9 @@ def idle_limit_for(app, normal=IDLE_SECONDS):
 
 
 class Tracker:
-    def __init__(self, store, poll=POLL_SECONDS, idle_limit=IDLE_SECONDS):
+    def __init__(self, store, poll=POLL_SECONDS, idle_limit=IDLE_SECONDS, calendar=None):
         self.store = store
+        self.calendar = calendar
         self.poll = poll
         self.idle_limit = idle_limit
         self.paused = store.get_setting("paused", "0") == "1"
@@ -99,6 +100,15 @@ class Tracker:
         else:
             self._last = (self.store.add_segment(now, end, app, title), app, title, end)
 
+    def label(self, now, app, title):
+        """In a meeting app, swap the window title for the calendar meeting happening now, with its attendees."""
+        if self.calendar and app.lower().rsplit(".", 1)[0] in MEETING_APPS:
+            event = self.calendar.current_event(now)
+            if event:
+                from .outlook import meeting_title
+                return meeting_title(event)
+        return title
+
     def tick(self, now=None):
         if self.paused:
             return
@@ -111,7 +121,8 @@ class Tracker:
         title = title.strip()
         if not title or app in SKIP_APPS or title.startswith(APP_NAME):
             return
-        self.record(time.time() if now is None else now, app, title[:300])
+        now = time.time() if now is None else now
+        self.record(now, app, self.label(now, app, title)[:300])
 
     def run(self):
         while not self._stop.wait(self.poll):

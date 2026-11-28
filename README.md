@@ -14,7 +14,10 @@ and drafts time entries in 6-minute (0.1 hour) increments for you to approve.
 3. **Review at the end of the day.** Each matter gets a draft entry with rounded hours and a
    description. Edit if needed and click **Save entry**. Anything the bot could not match is listed
    so you can file it or mark it not billable. Calls, meetings, and court time can be added by hand.
-4. **Export** saved entries as a CSV file that opens in Excel and imports into most billing software.
+4. **Teams meetings.** Meeting time is tracked by the meeting name. If the Outlook calendar is connected
+   (optional, read-only), the bot also knows the attendees, writes entries like
+   "Conference with Dana Hartwell re: settlement", and files them by attendee name.
+5. **Export** saved entries as a CSV file that opens in Excel and imports into most billing software.
 
 ## Install (Windows)
 
@@ -36,9 +39,18 @@ This matters for client confidentiality, so the design is deliberately narrow:
 - No keystrokes, no screenshots, no reading of documents or emails.
 - Everything is stored in one file on the computer (`%APPDATA%\BillableBot\billablebot.db`).
 - Nothing is sent over the internet. The dashboard is only reachable from the same computer.
-- Tracking pauses after 5 minutes without keyboard or mouse activity, and can be paused by hand.
+- The one exception is optional: if you connect the Outlook calendar, the bot contacts Microsoft to read
+  your own calendar. Access is read-only and the sign-in token is encrypted on disk.
+- Tracking pauses after 5 minutes without keyboard or mouse activity (2 hours in a Teams, Zoom, or
+  Webex meeting), and can be paused by hand.
 
 Window titles can contain client names, so treat the data file like any other client file.
+
+## Connecting the Outlook calendar
+
+The new Outlook only allows calendar access through a Microsoft 365 sign-in, so the office's Microsoft 365
+administrator has to register the app once. Give them `docs/Calendar Setup for IT Administrator.docx`.
+They send back two IDs, which go into **Settings**, then click **Connect calendar**.
 
 ## Running from source
 

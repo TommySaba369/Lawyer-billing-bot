@@ -89,6 +89,12 @@
     <p class="hint">Activity the bot could not match. Pick a matter, or mark it not billable.</p>
     <div class="card" id="unassigned"></div>
 
+    <div id="meetingsWrap" class="hidden">
+      <h2>Meetings on the calendar</h2>
+      <p class="hint">From Outlook. Time in Teams is tracked on its own; use "Add as entry" for a meeting the bot did not see, such as one joined by phone.</p>
+      <div class="card" id="meetings"></div>
+    </div>
+
     <h2>Saved entries</h2>
     <div class="card" id="entries"></div>
 
@@ -141,7 +147,20 @@
       <label class="row"><input type="checkbox" id="autoStart"> Start Billable Bot automatically when I sign in to Windows</label>
     </div>
     <div class="card">
-      <p style="margin-top:0"><strong>Privacy.</strong> The bot notes only the program name and window title in front of you (for example "Motion to Compel.docx - Word") and how long it was there. It does not record keystrokes, take screenshots, or read documents or emails. Everything is stored on this computer and nothing is sent over the internet. Tracking stops after 5 minutes without keyboard or mouse activity, or after 2 hours when a Teams, Zoom, or Webex window is in front.</p>
+      <p style="margin-top:0"><strong>Outlook calendar.</strong> Lets the bot see who each meeting is with, so Teams time is described and filed for you. Read-only: the bot cannot change or send anything. Your office's Microsoft 365 administrator provides the two IDs below.</p>
+      <div id="calStatus" class="hint"></div>
+      <div class="row">
+        <label class="field grow">Application (client) ID<input id="calClient" placeholder="1a2b3c4d-1234-1234-1234-1a2b3c4d5e6f"></label>
+        <label class="field grow">Directory (tenant) ID<input id="calTenant" placeholder="1a2b3c4d-1234-1234-1234-1a2b3c4d5e6f"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button class="btn primary" id="calConnect">Connect calendar</button>
+        <button class="btn" id="calSync">Sync now</button>
+        <button class="btn danger" id="calDisconnect">Disconnect</button>
+      </div>
+    </div>
+    <div class="card">
+      <p style="margin-top:0"><strong>Privacy.</strong> The bot notes only the program name and window title in front of you (for example "Motion to Compel.docx - Word") and how long it was there. It does not record keystrokes, take screenshots, or read documents or emails. Everything is stored on this computer. Nothing is sent over the internet; the only connection the bot ever makes is to Microsoft to read your calendar, and only if you connect it above. Tracking stops after 5 minutes without keyboard or mouse activity, or after 2 hours when a Teams, Zoom, or Webex window is in front.</p>
       <div class="row">
         <button class="btn danger" id="quitBtn">Quit Billable Bot</button>
         <span class="hint" id="ver" style="margin:0"></span>
@@ -246,6 +265,37 @@ function render() {
     if (hiddenCount) un.append(el("div", { class: "hint", style: "margin:8px 0 0", textContent: `${hiddenCount} brief item(s) under a minute not shown.` }));
   }
 
+  // Calendar
+  const cal = data.calendar || {};
+  $("meetingsWrap").classList.toggle("hidden", !cal.connected);
+  const mt = $("meetings"); mt.replaceChildren();
+  if (!data.meetings.length) mt.append(el("div", { class: "empty", textContent: "No meetings on this day." }));
+  else {
+    const body = el("tbody", {});
+    const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+    for (const m of data.meetings) {
+      body.append(el("tr", {},
+        el("td", { class: "num", textContent: `${clock(m.start)} to ${clock(m.end)}` }),
+        el("td", {}, el("div", { class: "title matter", textContent: (m.subject || "Untitled meeting") + (m.online ? " (Teams)" : "") }),
+          el("div", { class: "app title", textContent: m.attendees.length ? "With " + m.attendees.join(", ") : "No other attendees listed" })),
+        el("td", { class: "num" }, el("button", { class: "btn small", textContent: "Add as entry", onclick: () => {
+          $("manHours").value = m.hours.toFixed(1); $("manDesc").value = m.description;
+          $("manMatter").focus(); $("manMatter").scrollIntoView({ block: "center" }); toast("Choose the matter, then Add entry");
+        } }))));
+    }
+    mt.append(el("table", {}, body));
+  }
+  if (document.activeElement !== $("calClient") && document.activeElement !== $("calTenant")) {
+    $("calClient").value = cal.client_id || ""; $("calTenant").value = cal.tenant_id || "";
+  }
+  let calText = "Not connected.";
+  if (cal.connected) calText = `Connected as ${cal.account || "your account"}.` + (cal.last_sync ? ` Last updated ${new Date(cal.last_sync * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}.` : "");
+  if (cal.error) calText += ` Problem: ${cal.error}`;
+  $("calStatus").textContent = calText;
+  $("calSync").classList.toggle("hidden", !cal.connected);
+  $("calDisconnect").classList.toggle("hidden", !cal.connected);
+  $("calConnect").textContent = cal.connected ? "Reconnect" : "Connect calendar";
+
   // Entries
   const en = $("entries"); en.replaceChildren();
   if (!data.entries.length) en.append(el("div", { class: "empty", textContent: "No entries saved for this day yet." }));
@@ -321,6 +371,14 @@ $("quitBtn").onclick = async () => {
     document.querySelector("main").replaceChildren(el("div", { class: "card", textContent: "Billable Bot has stopped. You can close this tab." }));
   }
 };
+$("calConnect").onclick = async () => {
+  const out = await post("/api/calendar/connect", { client_id: $("calClient").value, tenant_id: $("calTenant").value });
+  if (out && out.url) location.href = out.url;
+};
+$("calSync").onclick = async () => { if (await post("/api/calendar/sync", {})) toast("Calendar updated"); load(); };
+$("calDisconnect").onclick = async () => {
+  if (confirm("Disconnect the calendar? Meeting details already attached to tracked time are kept.") && await post("/api/calendar/disconnect", {})) load();
+};
 $("exGo").onclick = () => {
   const from = $("exFrom").value, to = $("exTo").value;
   if (!from || !to || from > to) return toast("Pick a valid date range");
@@ -333,6 +391,12 @@ for (const btn of document.querySelectorAll("nav button")) {
   };
 }
 { const now = new Date(); $("exTo").value = iso(now); $("exFrom").value = iso(new Date(now.getFullYear(), now.getMonth(), 1)); }
+if (location.hash.startsWith("#calendar-")) {
+  const ok = location.hash === "#calendar-connected";
+  history.replaceState(null, "", "/");
+  document.querySelector('nav button[data-tab="settings"]').click();
+  setTimeout(() => toast(ok ? "Calendar connected" : "Calendar sign-in did not finish"), 300);
+}
 load();
 // Refresh quietly while the page is open, but never while the user is typing.
 setInterval(() => { if (!["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) load(); }, 30000);

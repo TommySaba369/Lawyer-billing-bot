@@ -11,7 +11,8 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import APP_NAME, __version__, autostart, tracker as tracker_mod
-from .drafts import build_day
+from .drafts import build_day, describe, round_hours
+from .outlook import CalendarError
 
 PORT = 47615
 WEB_DIR = Path(__file__).parent / "web"
@@ -62,7 +63,8 @@ def _text(value, name, required=True, limit=2000):
 
 
 class Api:
-    def __init__(self, store, tracker, on_quit=None):
+    def __init__(self, store, tracker, on_quit=None, calendar=None):
+        self.calendar = calendar
         self.store = store
         self.tracker = tracker
         self.on_quit = on_quit
@@ -78,7 +80,19 @@ class Api:
         drafts, unassigned = build_day(self.store.segments_for_day(date_str), matters)
         for draft in drafts:
             del draft["segment_ids"]
+        meetings = []
+        if self.calendar:
+            from .outlook import meeting_title
+            for event in self.calendar.events_for_day(date_str):
+                meetings.append({
+                    "start": event["start"], "end": event["end"], "subject": event["subject"],
+                    "attendees": event["attendees"], "online": bool(event["online"]),
+                    "hours": round_hours(event["end"] - event["start"]),
+                    "description": describe("meeting", meeting_title(event)),
+                })
         return {
+            "calendar": self.calendar.status() if self.calendar else None,
+            "meetings": meetings,
             "date": date_str,
             "version": __version__,
             "supported": tracker_mod.SUPPORTED,
@@ -123,6 +137,18 @@ class Api:
                 store.update_matter(int(body.get("id")), *args)
         elif path == "/api/matters/delete":
             store.archive_matter(int(body.get("id")))
+        elif path.startswith("/api/calendar/") and self.calendar:
+            try:
+                if path == "/api/calendar/connect":
+                    return {"url": self.calendar.begin(body.get("client_id"), body.get("tenant_id"))}
+                if path == "/api/calendar/sync":
+                    self.calendar.sync()
+                elif path == "/api/calendar/disconnect":
+                    self.calendar.disconnect()
+                else:
+                    return None
+            except CalendarError as exc:
+                raise BadRequest(str(exc))
         elif path == "/api/pause":
             self.tracker.set_paused(bool(body.get("paused")))
         elif path == "/api/autostart":
@@ -185,6 +211,18 @@ def make_handler(api):
                     self._send(200, (WEB_DIR / "index.html").read_bytes(), "text/html; charset=utf-8")
                 elif url.path == "/api/day":
                     self._json(200, api.day(query.get("date") or date.today().isoformat()))
+                elif url.path == "/auth/callback" and api.calendar:
+                    # Microsoft sends the browser back here after sign-in. The one-time state value proves
+                    # this is the sign-in the user just started.
+                    note = "connected"
+                    try:
+                        if query.get("error"):
+                            raise CalendarError(query.get("error_description") or query["error"])
+                        api.calendar.finish(query.get("code"), query.get("state"))
+                    except CalendarError as exc:
+                        api.store.set_setting("cal_error", str(exc).splitlines()[0][:300])
+                        note = "failed"
+                    self._send(302, "", extra={"Location": f"http://127.0.0.1:{PORT}/#calendar-{note}"})
                 elif url.path == "/api/export":
                     start, end = query.get("from"), query.get("to")
                     data = api.export_csv(start, end)
