@@ -1,0 +1,49 @@
+name: Build Windows app
+
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Build BillableBot.exe
+        run: |
+          pip install pyinstaller
+          pyinstaller --noconsole --onefile --name BillableBot --add-data "billablebot/web;billablebot/web" run.py
+      - name: Smoke test the built app
+        shell: pwsh
+        run: |
+          $env:BILLABLEBOT_HOME = "$env:RUNNER_TEMP\bbhome"
+          Start-Process -FilePath dist\BillableBot.exe -ArgumentList "--background"
+          $day = $null
+          foreach ($i in 1..30) {
+            Start-Sleep -Seconds 1
+            try { $day = Invoke-RestMethod http://127.0.0.1:47615/api/day; break } catch {}
+          }
+          if (-not $day) { throw "App did not start" }
+          if (-not $day.supported) { throw "Tracker not active on Windows" }
+          $page = Invoke-WebRequest http://127.0.0.1:47615/ -UseBasicParsing
+          if ($page.Content -notmatch "Billable Bot") { throw "Dashboard missing" }
+          Invoke-RestMethod http://127.0.0.1:47615/api/quit -Method Post -Headers @{ "X-Billable-Bot" = "1" } -Body "{}" -ContentType "application/json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BillableBot-Windows
+          path: dist/BillableBot.exe
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/BillableBot.exe

@@ -1,0 +1,341 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Billable Bot</title>
+<style>
+  :root {
+    --bg: #f4f2ee; --card: #ffffff; --ink: #1d2733; --muted: #66717e; --line: #e2ded6;
+    --accent: #1f4e79; --accent-ink: #ffffff; --good: #2e7d4f; --warn: #a15c00; --bad: #a3322b;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { background: var(--accent); color: var(--accent-ink); padding: 14px 24px; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+  header h1 { font-size: 20px; margin: 0; font-weight: 600; }
+  .pill { font-size: 13px; padding: 3px 10px; border-radius: 99px; background: rgba(255,255,255,.18); }
+  .pill.on::before { content: "\25CF  "; color: #8be0a8; }
+  .pill.off::before { content: "\25CF  "; color: #ffc37a; }
+  header .spacer { flex: 1; }
+  nav { display: flex; gap: 4px; padding: 0 24px; background: #fff; border-bottom: 1px solid var(--line); }
+  nav button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 12px 14px; font: inherit; color: var(--muted); cursor: pointer; }
+  nav button.active { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 60px; }
+  h2 { font-size: 17px; margin: 26px 0 4px; }
+  .hint { color: var(--muted); font-size: 14px; margin: 0 0 10px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 180px; }
+  button, select, input, textarea { font: inherit; }
+  .btn { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 7px; padding: 7px 13px; cursor: pointer; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+  .btn.small { padding: 4px 9px; font-size: 14px; }
+  .btn.danger { color: var(--bad); }
+  header .btn { background: transparent; color: #fff; border-color: rgba(255,255,255,.45); }
+  input, select, textarea { border: 1px solid #c9c4ba; border-radius: 7px; padding: 7px 9px; background: #fff; color: var(--ink); }
+  textarea { width: 100%; min-height: 58px; resize: vertical; }
+  input.hours { width: 76px; text-align: right; }
+  .matter { font-weight: 600; }
+  .client { color: var(--muted); font-size: 14px; }
+  .tracked { color: var(--muted); font-size: 14px; }
+  details { margin-top: 6px; font-size: 14px; color: var(--muted); }
+  details li { margin: 2px 0; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 13px; color: var(--muted); font-weight: 600; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  td { padding: 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; white-space: nowrap; }
+  .title { overflow-wrap: anywhere; }
+  .app { color: var(--muted); font-size: 13px; }
+  .empty { color: var(--muted); padding: 6px 0; }
+  .total { font-weight: 600; }
+  .datebar { display: flex; align-items: center; gap: 8px; }
+  .notice { background: #fff6e5; border: 1px solid #f0d49b; color: #6b4a00; border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; }
+  #toast.show { opacity: 1; }
+  label.field { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 3px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Billable Bot</h1>
+  <span id="status" class="pill"></span>
+  <span class="spacer"></span>
+  <button id="pauseBtn" class="btn"></button>
+</header>
+<nav>
+  <button data-tab="day" class="active">Time</button>
+  <button data-tab="matters">Clients &amp; matters</button>
+  <button data-tab="export">Export</button>
+  <button data-tab="settings">Settings</button>
+</nav>
+<main>
+  <section id="tab-day">
+    <div id="notice"></div>
+    <div class="datebar">
+      <button class="btn small" id="prevDay" aria-label="Previous day">&larr;</button>
+      <input type="date" id="dayPick">
+      <button class="btn small" id="nextDay" aria-label="Next day">&rarr;</button>
+      <button class="btn small" id="todayBtn">Today</button>
+    </div>
+
+    <h2>Ready to bill</h2>
+    <p class="hint">Time the bot matched to a matter. Check the hours and description, then save.</p>
+    <div id="drafts"></div>
+
+    <h2>Needs a matter</h2>
+    <p class="hint">Activity the bot could not match. Pick a matter, or mark it not billable.</p>
+    <div class="card" id="unassigned"></div>
+
+    <h2>Saved entries</h2>
+    <div class="card" id="entries"></div>
+
+    <h2>Add time by hand</h2>
+    <p class="hint">For calls, meetings, court, or anything away from the computer.</p>
+    <div class="card">
+      <div class="row">
+        <select id="manMatter" class="grow"></select>
+        <input id="manHours" class="hours" type="number" step="0.1" min="0.1" placeholder="0.0" aria-label="Hours">
+        <span>hours</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <input id="manDesc" class="grow" placeholder="Description, for example: Telephone conference with client re: settlement">
+        <button class="btn primary" id="manAdd">Add entry</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-matters" class="hidden">
+    <h2>Clients &amp; matters</h2>
+    <p class="hint">Keywords are how the bot recognizes a matter. If a keyword (or the client name) appears in a document name, email subject, or web page title, that time is filed under the matter. Separate keywords with commas.</p>
+    <div id="matterList"></div>
+    <h2>Add a matter</h2>
+    <div class="card">
+      <div class="row">
+        <label class="field grow">Client<input id="mClient" placeholder="Hartwell Industries"></label>
+        <label class="field grow">Matter<input id="mName" placeholder="Hartwell v. Mason Supply"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label class="field grow">Keywords<input id="mKeys" placeholder="Mason Supply, 24-CV-1187"></label>
+        <label class="field">Hourly rate (optional)<input id="mRate" type="number" min="0" step="5" style="width:150px"></label>
+        <button class="btn primary" id="mAdd" style="align-self:flex-end">Add matter</button>
+      </div>
+    </div>
+  </section>
+
+  <section id="tab-export" class="hidden">
+    <h2>Export time entries</h2>
+    <p class="hint">Downloads a spreadsheet file (CSV) of saved entries. It opens in Excel and can be imported into most billing programs.</p>
+    <div class="card row">
+      <label class="field">From<input type="date" id="exFrom"></label>
+      <label class="field">To<input type="date" id="exTo"></label>
+      <button class="btn primary" id="exGo" style="align-self:flex-end">Download</button>
+    </div>
+  </section>
+
+  <section id="tab-settings" class="hidden">
+    <h2>Settings</h2>
+    <div class="card">
+      <label class="row"><input type="checkbox" id="autoStart"> Start Billable Bot automatically when I sign in to Windows</label>
+    </div>
+    <div class="card">
+      <p style="margin-top:0"><strong>Privacy.</strong> The bot notes only the program name and window title in front of you (for example "Motion to Compel.docx - Word") and how long it was there. It does not record keystrokes, take screenshots, or read documents or emails. Everything is stored on this computer and nothing is sent over the internet. Tracking stops after 5 minutes without keyboard or mouse activity.</p>
+      <div class="row">
+        <button class="btn danger" id="quitBtn">Quit Billable Bot</button>
+        <span class="hint" id="ver" style="margin:0"></span>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const el = (tag, props = {}, ...kids) => {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === "class") node.className = v; else if (k.startsWith("on")) node.addEventListener(k.slice(2), v); else node[k] = v;
+  }
+  for (const kid of kids) node.append(kid);
+  return node;
+};
+const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const fmtTime = (s) => { const m = Math.max(1, Math.round(s / 60)); return m >= 60 ? `${Math.floor(m / 60)} hr ${m % 60} min` : `${m} min`; };
+let day = iso(new Date());
+let data = null;
+
+function toast(msg) { const t = $("toast"); t.textContent = msg; t.classList.add("show"); setTimeout(() => t.classList.remove("show"), 2200); }
+
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", "X-Billable-Bot": "1" }, body: JSON.stringify(body) });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) { toast(json.error || "Something went wrong"); return false; }
+  return true;
+}
+
+async function load() {
+  const res = await fetch("/api/day?date=" + day);
+  if (!res.ok) return;
+  data = await res.json();
+  render();
+}
+
+function matterSelect(placeholder, extra) {
+  const sel = el("select", {});
+  sel.append(el("option", { value: "", textContent: placeholder }));
+  for (const m of data.matters) sel.append(el("option", { value: m.id, textContent: `${m.client}: ${m.name}` }));
+  if (extra) sel.append(el("option", { value: "ignore", textContent: extra }));
+  return sel;
+}
+
+function render() {
+  $("dayPick").value = day;
+  $("status").textContent = data.paused ? "Paused" : "Tracking";
+  $("status").className = "pill " + (data.paused ? "off" : "on");
+  $("pauseBtn").textContent = data.paused ? "Resume tracking" : "Pause tracking";
+  $("autoStart").checked = data.autostart;
+  $("autoStart").disabled = !data.supported;
+  $("ver").textContent = "Version " + data.version;
+
+  const notice = $("notice"); notice.replaceChildren();
+  if (!data.supported) notice.append(el("div", { class: "notice", textContent: "Automatic tracking only works on Windows. On this computer you can still add time by hand." }));
+  else if (!data.matters.length) notice.append(el("div", { class: "notice", textContent: "Start by adding your clients and matters on the \"Clients & matters\" tab so the bot knows where to file your time." }));
+
+  // Drafts
+  const drafts = $("drafts"); drafts.replaceChildren();
+  if (!data.drafts.length) drafts.append(el("div", { class: "card empty", textContent: "Nothing waiting. Matched time will show up here as you work." }));
+  for (const d of data.drafts) {
+    const hours = el("input", { class: "hours", type: "number", step: "0.1", min: "0.1", value: d.hours.toFixed(1), ariaLabel: "Hours" });
+    const desc = el("textarea", { value: d.description, ariaLabel: "Description" });
+    const list = el("ul", {});
+    for (const a of d.activities) list.append(el("li", { class: "title", textContent: `${a.title} (${fmtTime(a.seconds)})` }));
+    drafts.append(el("div", { class: "card" },
+      el("div", { class: "row" },
+        el("div", { class: "grow" }, el("div", { class: "matter", textContent: d.matter }), el("div", { class: "client", textContent: d.client })),
+        el("span", { class: "tracked", textContent: "Tracked " + fmtTime(d.seconds) }),
+        hours, el("span", { textContent: "hours" }),
+        el("button", { class: "btn primary", textContent: "Save entry", onclick: async () => {
+          if (await post("/api/entries", { date: day, matter_id: d.matter_id, hours: hours.value, description: desc.value, from_draft: true })) { toast("Entry saved"); load(); }
+        } })),
+      el("div", { style: "margin-top:8px" }, desc),
+      el("details", {}, el("summary", { textContent: "What the bot saw" }), list)));
+  }
+
+  // Unassigned
+  const un = $("unassigned"); un.replaceChildren();
+  const shown = data.unassigned.filter((u) => u.seconds >= 60);
+  if (!shown.length) un.append(el("div", { class: "empty", textContent: "Nothing to sort." }));
+  else {
+    const body = el("tbody", {});
+    for (const u of shown) {
+      const sel = matterSelect("Choose...", "Not billable");
+      sel.addEventListener("change", async () => {
+        if (!sel.value) return;
+        const matter_id = sel.value === "ignore" ? "ignore" : Number(sel.value);
+        if (await post("/api/assign", { date: day, app: u.app, title: u.title, matter_id })) load();
+      });
+      body.append(el("tr", {},
+        el("td", {}, el("div", { class: "title", textContent: u.title }), el("div", { class: "app", textContent: u.app })),
+        el("td", { class: "num", textContent: fmtTime(u.seconds) }),
+        el("td", {}, sel)));
+    }
+    un.append(el("table", {}, el("thead", {}, el("tr", {}, el("th", { textContent: "Activity" }), el("th", { class: "num", textContent: "Time" }), el("th", { textContent: "File under" }))), body));
+    const hiddenCount = data.unassigned.length - shown.length;
+    if (hiddenCount) un.append(el("div", { class: "hint", style: "margin:8px 0 0", textContent: `${hiddenCount} brief item(s) under a minute not shown.` }));
+  }
+
+  // Entries
+  const en = $("entries"); en.replaceChildren();
+  if (!data.entries.length) en.append(el("div", { class: "empty", textContent: "No entries saved for this day yet." }));
+  else {
+    const body = el("tbody", {});
+    let total = 0;
+    for (const e of data.entries) {
+      total += e.hours;
+      const hours = el("input", { class: "hours", type: "number", step: "0.1", min: "0.1", value: e.hours.toFixed(1), ariaLabel: "Hours" });
+      const desc = el("textarea", { value: e.description, ariaLabel: "Description" });
+      const save = async () => { if (await post("/api/entries/update", { id: e.id, hours: hours.value, description: desc.value })) { toast("Updated"); load(); } };
+      hours.addEventListener("change", save); desc.addEventListener("change", save);
+      body.append(el("tr", {},
+        el("td", {}, el("div", { class: "matter", textContent: e.matter }), el("div", { class: "client", textContent: e.client })),
+        el("td", { style: "width:50%" }, desc),
+        el("td", { class: "num" }, hours),
+        el("td", { class: "num" }, el("button", { class: "btn small danger", textContent: "Delete", onclick: async () => {
+          if (confirm("Delete this entry? Its tracked time goes back to Ready to bill.") && await post("/api/entries/delete", { id: e.id })) load();
+        } }))));
+    }
+    en.append(el("table", {}, el("thead", {}, el("tr", {}, el("th", { textContent: "Matter" }), el("th", { textContent: "Description" }), el("th", { class: "num", textContent: "Hours" }), el("th", {}))), body));
+    en.append(el("div", { class: "total", style: "text-align:right;padding:8px 8px 0", textContent: `Total: ${total.toFixed(1)} hours` }));
+  }
+
+  // Manual entry select (keep the current choice)
+  const man = $("manMatter"); const keep = man.value;
+  man.replaceChildren(...matterSelect("Choose a matter...").children);
+  man.value = keep;
+
+  // Matters tab (skip while someone is typing in it)
+  const ml = $("matterList");
+  if (!ml.contains(document.activeElement)) {
+    ml.replaceChildren();
+    if (!data.matters.length) ml.append(el("div", { class: "card empty", textContent: "No matters yet." }));
+    for (const m of data.matters) {
+      const client = el("input", { value: m.client }), name = el("input", { value: m.name });
+      const keys = el("input", { value: m.keywords }), rate = el("input", { type: "number", min: "0", step: "5", value: m.rate ?? "", style: "width:150px" });
+      ml.append(el("div", { class: "card" },
+        el("div", { class: "row" }, el("label", { class: "field grow" }, "Client", client), el("label", { class: "field grow" }, "Matter", name)),
+        el("div", { class: "row", style: "margin-top:8px" },
+          el("label", { class: "field grow" }, "Keywords", keys), el("label", { class: "field" }, "Hourly rate", rate),
+          el("button", { class: "btn", style: "align-self:flex-end", textContent: "Save", onclick: async () => {
+            if (await post("/api/matters/update", { id: m.id, client: client.value, name: name.value, keywords: keys.value, rate: rate.value })) { toast("Matter saved"); load(); }
+          } }),
+          el("button", { class: "btn danger", style: "align-self:flex-end", textContent: "Remove", onclick: async () => {
+            if (confirm(`Remove "${m.name}"? Saved entries are kept.`) && await post("/api/matters/delete", { id: m.id })) load();
+          } }))));
+    }
+  }
+}
+
+function shiftDay(n) { const d = new Date(day + "T12:00:00"); d.setDate(d.getDate() + n); day = iso(d); load(); }
+$("prevDay").onclick = () => shiftDay(-1);
+$("nextDay").onclick = () => shiftDay(1);
+$("todayBtn").onclick = () => { day = iso(new Date()); load(); };
+$("dayPick").onchange = (e) => { if (e.target.value) { day = e.target.value; load(); } };
+$("pauseBtn").onclick = async () => { if (await post("/api/pause", { paused: !data.paused })) load(); };
+$("manAdd").onclick = async () => {
+  if (!$("manMatter").value) return toast("Choose a matter first");
+  if (await post("/api/entries", { date: day, matter_id: Number($("manMatter").value), hours: $("manHours").value, description: $("manDesc").value })) {
+    $("manHours").value = ""; $("manDesc").value = ""; toast("Entry added"); load();
+  }
+};
+$("mAdd").onclick = async () => {
+  if (await post("/api/matters", { client: $("mClient").value, name: $("mName").value, keywords: $("mKeys").value, rate: $("mRate").value })) {
+    for (const id of ["mClient", "mName", "mKeys", "mRate"]) $(id).value = "";
+    toast("Matter added"); load();
+  }
+};
+$("autoStart").onchange = async (e) => { await post("/api/autostart", { enabled: e.target.checked }); load(); };
+$("quitBtn").onclick = async () => {
+  if (confirm("Quit Billable Bot? Time will not be tracked until you open it again.") && await post("/api/quit", {})) {
+    document.querySelector("main").replaceChildren(el("div", { class: "card", textContent: "Billable Bot has stopped. You can close this tab." }));
+  }
+};
+$("exGo").onclick = () => {
+  const from = $("exFrom").value, to = $("exTo").value;
+  if (!from || !to || from > to) return toast("Pick a valid date range");
+  location.href = `/api/export?from=${from}&to=${to}`;
+};
+for (const btn of document.querySelectorAll("nav button")) {
+  btn.onclick = () => {
+    document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b === btn));
+    for (const tab of ["day", "matters", "export", "settings"]) $("tab-" + tab).classList.toggle("hidden", tab !== btn.dataset.tab);
+  };
+}
+{ const now = new Date(); $("exTo").value = iso(now); $("exFrom").value = iso(new Date(now.getFullYear(), now.getMonth(), 1)); }
+load();
+// Refresh quietly while the page is open, but never while the user is typing.
+setInterval(() => { if (!["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) load(); }, 30000);
+</script>
+</body>
+</html>
